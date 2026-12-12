@@ -229,3 +229,38 @@ def test_vo2_not_enough_data(run, ride):
 
 def test_vo2_out_of_range_input_is_usage_error(run, power_ride):
     assert run(power_ride, "--vo2", "--weight", "5", "--max-hr", "180").exit_code == 2
+
+
+def test_write_vo2_stores_the_estimate(run, power_ride, ride_bytes):
+    from mowl_to_garmin.fit import add_vo2_max
+
+    result = run(power_ride, "--write-vo2", "--weight", "75", "--max-hr", "180")
+    assert result.exit_code == 0
+    assert "VO2 Max est. 50.2 (R² 1.00," in result.output
+    assert "· written to file" in result.output
+    out = power_ride.with_name("ride_garmin.fit").read_bytes()
+    assert out == add_vo2_max(convert(ride_bytes, 3122), 50.2)
+
+
+def test_write_vo2_without_estimate_leaves_file_unchanged(run, ride, fit_bytes):
+    result = run(ride, "--write-vo2", "--weight", "75", "--max-hr", "180")
+    assert result.exit_code == 0
+    assert "not enough data (no power data)" in result.output
+    assert "written to file" not in result.output
+    assert ride.with_name("ride_garmin.fit").read_bytes() == convert(fit_bytes, 3122)
+
+
+def test_write_vo2_missing_inputs_warns_but_converts(run, power_ride, ride_bytes):
+    result = run(power_ride, "--write-vo2")
+    assert result.exit_code == 0
+    assert "missing: weight, max heart rate" in result.output
+    assert power_ride.with_name("ride_garmin.fit").read_bytes() == convert(ride_bytes, 3122)
+
+
+def test_write_vo2_skips_file_that_already_has_vo2(run, power_ride, ride_bytes):
+    from mowl_to_garmin.fit import add_vo2_max
+
+    power_ride.write_bytes(add_vo2_max(ride_bytes, 40))
+    result = run(power_ride, "--write-vo2", "--weight", "75", "--max-hr", "180")
+    assert result.exit_code == 0
+    assert "not written (file already has a VO2 Max message)" in result.output

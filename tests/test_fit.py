@@ -197,3 +197,53 @@ def test_iter_messages_rejects_non_fit():
 
     with pytest.raises(ValueError, match="not a FIT file"):
         list(iter_messages(b"\x0e" + b"\x00" * 20))
+
+
+def test_add_vo2_max_appends_physiological_metrics(ride_bytes):
+    from mowl_to_garmin.fit import add_vo2_max, iter_messages
+
+    out = add_vo2_max(ride_bytes, 49.6)
+    msgs = list(iter_messages(out))
+    gnum, values = msgs[-1]
+    assert gnum == 140
+    assert values[253] == 1_000_000 + 20 * 60 - 1          # last record's timestamp
+    assert values[7] == round(49.6 * 65536 / 3.5)
+    assert values[7] * 3.5 / 65536 == pytest.approx(49.6, abs=0.001)
+    assert msgs[:-1] == list(iter_messages(ride_bytes))   # the rest is unchanged
+
+
+def test_add_vo2_max_keeps_file_valid(ride_bytes):
+    from mowl_to_garmin.fit import add_vo2_max
+
+    out = add_vo2_max(ride_bytes, 50.0)
+    assert out.startswith(ride_bytes[:4]) is True
+    assert struct.unpack_from("<I", out, 4)[0] == len(out) - 14 - 2
+    assert struct.unpack_from("<H", out, 12)[0] == fit_crc(out[:12])
+    assert struct.unpack_from("<H", out, len(out) - 2)[0] == fit_crc(out[:-2])
+    # original data records are a byte-for-byte prefix
+    assert out[14:len(ride_bytes) - 2] == ride_bytes[14:-2]
+
+
+def test_add_vo2_max_works_when_all_local_types_are_used():
+    from mowl_to_garmin.fit import add_vo2_max, iter_messages
+
+    records = b"".join(definition(i, 20, [(253, 4, 0x86)]) + data(i, struct.pack("<I", 100 + i))
+                       for i in range(16))
+    out = add_vo2_max(build_fit(records), 40)
+    msgs = list(iter_messages(out))
+    assert len(msgs) == 17
+    assert msgs[-1][0] == 140 and msgs[-1][1][253] == 115
+
+
+def test_add_vo2_max_rejects_file_that_already_has_one(ride_bytes):
+    from mowl_to_garmin.fit import add_vo2_max
+
+    with pytest.raises(ValueError, match="already has a VO2 Max"):
+        add_vo2_max(add_vo2_max(ride_bytes, 45), 50)
+
+
+def test_add_vo2_max_needs_a_timestamp(fit_bytes):
+    from mowl_to_garmin.fit import add_vo2_max
+
+    with pytest.raises(ValueError, match="no timestamps"):
+        add_vo2_max(fit_bytes, 45)
