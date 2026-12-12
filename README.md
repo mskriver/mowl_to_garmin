@@ -93,8 +93,9 @@ The exit code is 0 when every file converted and 1 otherwise.
 |--------|----------------------|-------------|
 | `-p`, `--product` | `MOWL_TO_GARMIN_PRODUCT` | Device preset name or numeric product id (default `edge830`) |
 | `--vo2` | | **Experimental.** Print a VO2 Max estimate per ride (off by default, see below) |
-| `--weight` | `MOWL_TO_GARMIN_WEIGHT` | Body weight in kg, needed for `--vo2` |
-| `--max-hr` | `MOWL_TO_GARMIN_MAX_HR` | Max heart rate in bpm, needed for `--vo2` |
+| `--write-vo2` | | **Experimental.** Like `--vo2`, and also store the estimate in the converted file |
+| `--weight` | `MOWL_TO_GARMIN_WEIGHT` | Body weight in kg, needed for `--vo2` and `--write-vo2` |
+| `--max-hr` | `MOWL_TO_GARMIN_MAX_HR` | Max heart rate in bpm, needed for `--vo2` and `--write-vo2` |
 | `--age` | `MOWL_TO_GARMIN_AGE` | Age, used to estimate max heart rate when `--max-hr` is not given |
 | `--version` | | Print the version and exit |
 | `--help` | | Show the help and exit |
@@ -118,7 +119,7 @@ Any other product id from the FIT SDK can be passed as a number.
 > [!WARNING]
 > `--vo2` is an **experimental** feature. The estimate has not yet been
 > validated against Garmin's own VO2 Max values. The method, its thresholds and
-> the output format may change in any release, and the option may be removed.
+> the output format may change in any release, and the options may be removed.
 > Use it to follow your own trend, not as a measurement.
 
 ```sh
@@ -127,8 +128,22 @@ mowl-to-garmin ride.fit --vo2 --weight 80 --max-hr 182
 ```
 
 With `--vo2` the tool prints an estimate of your cycling VO2 Max (ml/kg/min)
-for each ride. The converted file is **not** changed, and Garmin Connect will
+for each ride. The converted file is **not** changed, so Garmin Connect will
 not show this value. It is meant for watching your own trend across sessions.
+
+#### Storing the estimate in the file
+
+```sh
+mowl-to-garmin ride.fit --write-vo2 --weight 80 --max-hr 182
+# ✅ ride.fit → ride_garmin.fit · VO2 Max est. 56.8 (R² 0.78, 18 blocks) · written to file
+```
+
+`--write-vo2` does the same as `--vo2` and also appends a message with the
+estimate to the converted file, in the field that Garmin devices use for VO2
+Max. Nothing else in the file changes. The file is left without VO2 Max if no
+estimate could be made or if it already has a VO2 Max value. That field is not
+part of Garmin's public FIT documentation, and whether Garmin Connect shows or
+uses a value from an uploaded file is not confirmed.
 
 How it works: the tool fits heart rate against power over the steady parts of
 the first 12 minutes of the ride, extrapolates to your max heart rate, and
