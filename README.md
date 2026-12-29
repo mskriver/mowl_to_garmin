@@ -173,9 +173,9 @@ have to repeat them.
 Some Garmin Connect metrics can't be produced by changing a file:
 
 - **VO2 Max** is calculated on the Garmin device and stored in the files it
-  records. Garmin Connect doesn't calculate it for uploaded files, and most
-  devices don't produce one for indoor rides anyway. Converted rides therefore
-  don't update your VO2 Max chart.
+  records. In testing, Garmin Connect did not pick up a VO2 Max from converted
+  rides, and most devices don't produce one for indoor rides anyway. Don't
+  expect converted rides to update your VO2 Max chart.
 - **Intensity Minutes, Vigorous Minutes and Vigorous Days** (used for Fitness
   Age) come from the all-day heart rate tracking of a Garmin watch, not from
   uploaded activities. Wear your Garmin watch during the session and it counts
