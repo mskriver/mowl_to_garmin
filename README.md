@@ -142,8 +142,14 @@ mowl-to-garmin ride.fit --write-vo2 --weight 80 --max-hr 182
 estimate to the converted file, in the field that Garmin devices use for VO2
 Max. Nothing else in the file changes. The file is left without VO2 Max if no
 estimate could be made or if it already has a VO2 Max value. That field is not
-part of Garmin's public FIT documentation, and whether Garmin Connect shows or
-uses a value from an uploaded file is not confirmed.
+part of Garmin's public FIT documentation.
+
+> [!NOTE]
+> In testing, Garmin Connect did **not** show a VO2 Max written this way, neither
+> on the activity nor in the VO2 Max chart. This was tried with the value in
+> message 140 (fields 7, 27, 28 and 29) and in message 79 (fields 17 to 19),
+> placed where a Garmin Edge 1050 writes them. The option is kept for
+> experimenting only. Use `--vo2` to follow your own trend.
 
 How it works: the tool fits heart rate against power over the steady parts of
 the first 12 minutes of the ride, extrapolates to your max heart rate, and
