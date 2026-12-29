@@ -19,7 +19,13 @@ DEFAULT_PRODUCT = PRODUCTS["edge830"]
 
 MSG_FILE_ID = 0
 MSG_DEVICE_INFO = 23
-UINT16 = 0x84  # FIT base type uint16
+MSG_PHYSIOLOGICAL_METRICS = 140  # not in the public FIT profile; Garmin devices write VO2 Max here
+FIELD_TIMESTAMP = 253
+FIELD_VO2_MAX = 7
+VO2_MAX_RAW_PER_ML = 65536 / 3.5  # field 7 is VO2 Max in ml/kg/min * 65536 / 3.5 (MET)
+SINT32 = 0x85  # FIT base types
+UINT16 = 0x84
+UINT32 = 0x86
 
 CRC_TABLE = [
     0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
@@ -153,12 +159,47 @@ def convert(raw: bytes, product: int):
     if patched == 0:
         raise ValueError("no file_id message found")
 
-    header = bytearray(raw[:hdr_size])
-    struct.pack_into("<I", header, 4, len(out))
-    if hdr_size >= 14:
+    return _assemble(raw[:hdr_size], out)
+
+
+def _assemble(header: bytes, body: bytes) -> bytes:
+    """Join header and data records, fixing the data size and both CRCs."""
+    header = bytearray(header)
+    struct.pack_into("<I", header, 4, len(body))
+    if len(header) >= 14:
         struct.pack_into("<H", header, 12, fit_crc(header[:12]))
-    result = bytes(header) + bytes(out)
+    result = bytes(header) + bytes(body)
     return result + struct.pack("<H", fit_crc(result))
+
+
+def add_vo2_max(raw: bytes, vo2_max: float) -> bytes:
+    """Append a physiological metrics message carrying ``vo2_max`` (ml/kg/min).
+
+    The message is added at the end of the data records with a local message
+    type that is redefined for it, so nothing in the original file is touched.
+    Raises ValueError if the file already holds such a message or has no timestamp.
+    """
+    hdr_size = raw[0]
+    if raw[8:12] != b".FIT":
+        raise ValueError("not a FIT file")
+    data_size = struct.unpack_from("<I", raw, 4)[0]
+
+    timestamp = None
+    for global_num, values in iter_messages(raw):
+        if global_num == MSG_PHYSIOLOGICAL_METRICS:
+            raise ValueError("file already has a VO2 Max message")
+        timestamp = values.get(FIELD_TIMESTAMP, timestamp)
+    if timestamp is None:
+        raise ValueError("file has no timestamps")
+
+    local = 15
+    fields = [(FIELD_TIMESTAMP, 4, UINT32), (FIELD_VO2_MAX, 4, SINT32)]
+    record = bytes([0x40 | local, 0, 0]) + struct.pack("<H", MSG_PHYSIOLOGICAL_METRICS)
+    record += bytes([len(fields)]) + b"".join(bytes(f) for f in fields)
+    record += bytes([local]) + struct.pack("<Ii", timestamp, round(vo2_max * VO2_MAX_RAW_PER_ML))
+
+    body = raw[hdr_size:hdr_size + data_size] + record
+    return _assemble(raw[:hdr_size], body)
 
 
 _INT_FORMATS = {1: "B", 2: "H", 4: "I", 8: "Q"}

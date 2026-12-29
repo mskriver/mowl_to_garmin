@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from . import __version__, ui
-from .fit import PRODUCTS, convert
+from .fit import PRODUCTS, add_vo2_max, convert
 from .vo2 import Estimate, estimate_vo2max, max_hr_from_age
 
 DEFAULT_PRODUCT_NAME = "edge830"
@@ -103,6 +103,15 @@ Vo2 = Annotated[
     ),
 ]
 
+WriteVo2 = Annotated[
+    bool,
+    typer.Option(
+        "--write-vo2",
+        help="Experimental: like --vo2, and also store the estimate in the converted "
+        "file as a VO2 Max value, in the field Garmin devices use.",
+    ),
+]
+
 Weight = Annotated[
     float | None,
     typer.Option(
@@ -160,11 +169,16 @@ def resolve_vo2_inputs(weight, max_hr, age):
     return max_hr, missing, note
 
 
-def vo2_suffix(raw, weight, max_hr):
+def vo2_estimate(raw, weight, max_hr):
     try:
-        result = estimate_vo2max(raw, weight, max_hr)
+        return estimate_vo2max(raw, weight, max_hr)
     except Exception as e:  # never let the estimate break a conversion
-        return f" · VO2 Max: not estimated ({e})"
+        return e
+
+
+def vo2_suffix(result):
+    if isinstance(result, Exception):
+        return f" · VO2 Max: not estimated ({result})"
     if isinstance(result, Estimate):
         return f" · VO2 Max est. {result.vo2max:.1f} (R² {result.r2:.2f}, {result.blocks} blocks)"
     return f" · VO2 Max: not enough data ({result.reason})"
@@ -175,6 +189,7 @@ def main(
     paths: Paths,
     product: Product = DEFAULT_PRODUCT_NAME,
     vo2: Vo2 = False,
+    write_vo2: WriteVo2 = False,
     weight: Weight = None,
     max_hr: MaxHr = None,
     age: Age = None,
@@ -199,6 +214,7 @@ def main(
     noun = "file" if len(files) == 1 else "files"
     typer.echo(f"\n🔄 Converting {len(files)} {noun} to {product_label(product_id)}...\n")
 
+    vo2 = vo2 or write_vo2
     if vo2:
         max_hr, missing, note = resolve_vo2_inputs(weight, max_hr, age)
         if missing:
@@ -206,7 +222,7 @@ def main(
                 "⚠️  --vo2 needs --weight and --max-hr or --age "
                 f"(missing: {', '.join(missing)}); skipping VO2 Max estimate\n"
             ), err=True)
-            vo2 = False
+            vo2 = write_vo2 = False
         elif note:
             typer.echo(note + "\n")
 
@@ -215,9 +231,18 @@ def main(
         try:
             raw = f.read_bytes()
             new = convert(raw, product_id)
+            suffix = ""
+            if vo2:
+                result = vo2_estimate(raw, weight, max_hr)
+                suffix = vo2_suffix(result)
+                if write_vo2 and isinstance(result, Estimate):
+                    try:
+                        new = add_vo2_max(new, result.vo2max)
+                        suffix += " · written to file"
+                    except ValueError as e:
+                        suffix += f" · not written ({e})"
             dest = f.with_name(f.stem + "_garmin.fit")
             dest.write_bytes(new)
-            suffix = vo2_suffix(raw, weight, max_hr) if vo2 else ""
             typer.echo(f"✅ {f.name} → {dest.name}{suffix}")
             ok += 1
         except Exception as e:
